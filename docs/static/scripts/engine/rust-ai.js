@@ -46,7 +46,9 @@ const RUST_ENGINE_VERSION = 35;
  * crash doesn't strand the rest of the game.
  */
 class RustEngineWorker {
-	constructor() {
+	/** @param {number} [maxThreads] - cap on this worker's thread pool */
+	constructor(maxThreads) {
+		this._maxThreads = maxThreads || Infinity;
 		this._worker = null;
 		this._pending = new Map();   // id -> {resolve, reject, onProgress}
 		this._nextId = 1;
@@ -66,7 +68,7 @@ class RustEngineWorker {
 		this._worker.onerror = (e) => this._onWorkerError(e);
 		// First message, before any new_game / ponder / search that would load
 		// the engine: how many threads its pool may start.
-		this._worker.postMessage({ type: 'configure', threads: rustThreadCount() });
+		this._worker.postMessage({ type: 'configure', threads: Math.min(rustThreadCount(), this._maxThreads) });
 		return this._worker;
 	}
 
@@ -300,10 +302,14 @@ class RustAI {
 		const hc = (typeof navigator !== 'undefined') ? navigator.hardwareConcurrency : 0;
 		const req = (options.workers !== undefined) ? options.workers
 			: ((typeof window !== 'undefined' && window.SIGIL_RUST_WORKERS) || rustWorkersSetting() || 1);
-		this.workers = (this.transport === 'worker') ? rustWorkerCount(req, hc) : 1;
+		this.workers = (this.transport === 'worker' && !options.ownWorker) ? rustWorkerCount(req, hc) : 1;
 		// The root-split prototype (several workers) and the threaded engine
 		// would oversubscribe the cores together: split workers run one thread.
 		if (this.workers > 1) this.threads = 1;
+		// Engine vs engine: each side searches in a worker of its own. In the
+		// shared one, the weaker tier would read the stronger tier's table.
+		this._ownWorker = (options.ownWorker && this.transport === 'worker')
+			? new RustEngineWorker(this.threads) : null;
 		// One RustAI per game: reset the workers' persistent tables so a previous
 		// game's entries cannot leak into this one.
 		if (this.transport === 'worker') {
@@ -313,8 +319,13 @@ class RustAI {
 
 	/** Fire-and-forget to every worker this AI uses. */
 	_postAll(msg) {
-		try { for (const w of getRustEnginePool(this.workers)) w.post(msg); }
+		try { for (const w of (this._ownWorker ? [this._ownWorker] : getRustEnginePool(this.workers))) w.post(msg); }
 		catch (e) { /* surfaced on first move */ }
+	}
+
+	/** Game over: free this AI's own worker and its table (no-op when shared). */
+	dispose() {
+		if (this._ownWorker) this._ownWorker.cancel();
 	}
 
 	/** Per-move budget from a game clock: `search::move_budget_ms`, same
@@ -441,6 +452,7 @@ class RustAI {
 				clockMs: this.clockMs,
 			});
 		};
+		if (this._ownWorker) return this._ownWorker.search(req, progress);
 		if (this.workers <= 1) return getRustEngineWorker().search(req, progress);
 		// Root split: every worker searches its part with the same clock; the
 		// meter follows part 0.

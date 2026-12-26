@@ -10,6 +10,15 @@ To work on the static build, serve `docs/` over any static file server (e.g. `py
 
 Engine strength work: the current plan is [`2026-10-training-plan.md`](2026-10-training-plan.md).
 
+## What's New (2026-12-26)
+
+- **Watch AI vs AI.** The main menu's *Watch AI vs AI* picks an engine tier for each side and opens
+  `game.html?red=<tier>&blue=<tier>` (`rust_easy`, `rust_medium`, `rust_hard`, `rust_very_hard`), where the
+  browser plays both. Spell packs and variants apply as in any local game; Pause holds the board;
+  a finished game can be reviewed or rematched. Each engine searches in its own worker, so neither
+  reads the other's table. Watched games are not saved, uploaded or rated.
+  (Online games were already watchable: *Watch Live* in the multiplayer lobby.)
+
 ## What's New (2026-10-05)
 
 - **Fully offline local play.** After one online visit, the menu, Local 1v1 and vs AI (all Rust
