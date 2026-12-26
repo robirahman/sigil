@@ -54,6 +54,18 @@ document.addEventListener('alpine:init', () => {
 			aiThinkingBudgetMs: 0,
 			aiClockMs: null,
 
+			// Engine vs engine (?red=<tier>&blue=<tier>): the two tiers being
+			// watched ({ red, blue }), or null when someone is playing.
+			watch: null,
+			watchPaused: false,
+			watchTierName(color) {
+				return (this.watch && WATCH_TIERS[this.watch[color]]) || '';
+			},
+			toggleWatchPause() {
+				this.watchPaused = !this.watchPaused;
+				if (this._setWatchPaused) this._setWatchPaused(this.watchPaused);
+			},
+
 			// Game clock (GameClock): both sides' remaining ms, the running side.
 			hasClock: false,
 			clockLabel: '',
@@ -552,6 +564,17 @@ document.addEventListener('alpine:init', () => {
 			},
 
 			playAgainSameLayoutSwap() {
+				if (this.watch) {
+					// Engine vs engine: same spell layout, the tiers trade sides.
+					try {
+						const u = new URL(window.location.href);
+						u.searchParams.set('red', this.watch.blue);
+						u.searchParams.set('blue', this.watch.red);
+						history.replaceState(null, '', u.toString());
+					} catch (e) { /* ignore */ }
+					this._rematchWithHumanColor('');
+					return;
+				}
 				// Same spell layout, but human swaps sides with the AI.
 				this._rematchWithHumanColor(this.myColor === 'red' ? 'blue' : 'red');
 			},
@@ -1085,10 +1108,15 @@ document.addEventListener('alpine:init', () => {
 				// board (analysis.html) is the same no-AI, no-save local game,
 				// restarted at whichever tree node is selected (analysis-board.js).
 				const scripted = puzzle || tutorial;
-				let aiMode = (scripted || analysis) ? null : new URLSearchParams(window.location.search).get('ai');
+				// Engine vs engine (?red=<tier>&blue=<tier>): the page only
+				// watches. aiMode stays null here too: a watched game has no
+				// player, so it is not saved, uploaded or rated.
+				const watch = (scripted || analysis) ? null : watchTiersFromUrl(window.location.search);
+				_this.watch = watch;
+				let aiMode = (scripted || analysis || watch) ? null : new URLSearchParams(window.location.search).get('ai');
 				// Game clock, any mode: ?clock=M+S (minutes + seconds per move).
 				// A saved clocked game restores its remaining times below.
-				let clockOpt = (scripted || analysis || typeof GameClock === 'undefined') ? null
+				let clockOpt = (scripted || analysis || watch || typeof GameClock === 'undefined') ? null
 					: GameClock.parse(new URLSearchParams(window.location.search).get('clock'));
 				let _savedClockState = null;
 				// Game-rule variant (separate concept from `aiMode`'s "model
@@ -1115,7 +1143,7 @@ document.addEventListener('alpine:init', () => {
 					} catch (e) { /* bad SFN: the engine reports it */ }
 				}
 				let _engineRef = null;
-				if (scripted || analysis) gameLive = false;
+				if (scripted || analysis || watch) gameLive = false;
 
 				// Persistence: pin a game-id to the URL (mint one if missing)
 				// so a reload returns to the same game. If a save exists for
@@ -1123,8 +1151,8 @@ document.addEventListener('alpine:init', () => {
 				// — these win over the URL so resume works even if the user
 				// lands on /game.html?id=X without other params.
 				if (!scripted && !analysis && typeof LocalSaveStore !== 'undefined') LocalSaveStore.purgeExpired();
-				let _gameId = (scripted || analysis) ? null : new URLSearchParams(window.location.search).get('id');
-				if (!scripted && !analysis && !_gameId && typeof LocalSaveStore !== 'undefined') {
+				let _gameId = (scripted || analysis || watch) ? null : new URLSearchParams(window.location.search).get('id');
+				if (!scripted && !analysis && !watch && !_gameId && typeof LocalSaveStore !== 'undefined') {
 					_gameId = LocalSaveStore.mintId();
 					try {
 						const u = new URL(window.location.href);
@@ -1285,7 +1313,7 @@ document.addEventListener('alpine:init', () => {
 						sessionStorage.removeItem('sigil_rematch_human_color');
 					}
 				} catch (e) { /* sessionStorage blocked */ }
-				let _humanColor = puzzle ? puzzle.mover : tutorial ? 'blue'
+				let _humanColor = watch ? '' : puzzle ? puzzle.mover : tutorial ? 'blue'
 					: (_forcedHumanColor || _savedHumanColor || (Math.random() < 0.5 ? 'blue' : 'red'));
 				let _aiColor = _humanColor === 'red' ? 'blue' : 'red';
 				_this.myColor = _humanColor;
@@ -1413,27 +1441,37 @@ document.addEventListener('alpine:init', () => {
 					// Rust engine's bitboards are 64-bit and the NN models are
 					// trained on the 39-node core board. Hand its Rust / NN tiers to
 					// the Caveman tier with the same time budget.
+					// (Engine vs engine: the hand-off moves both sides together.)
+					const _isRust = !!(watch || _RUST_TO_JS_TIER[aiMode]);
+					let _jsTiers = [];
+					if (watch) _jsTiers = [_RUST_TO_JS_TIER[watch.red], _RUST_TO_JS_TIER[watch.blue]];
+					else if (_isRust) _jsTiers = [_RUST_TO_JS_TIER[aiMode]];
+					else if (variantHasPentagon(gameVariant) && aiMode === 'minimax') _jsTiers = ['hard'];
+					const _jsNames = [...new Set(_jsTiers)].map(t => t.replace('_', ' '));
+					const jsLabel = _jsNames.join(' and ') + ' JS engine tier' + (_jsNames.length > 1 ? 's' : '');
+					let _handedOff = false;
+					const handOffToJs = () => {
+						_handedOff = true;
+						if (!watch) aiMode = _jsTiers[0];
+					};
 					if (variantHasPentagon(gameVariant)) {
-						const jsTier = _RUST_TO_JS_TIER[aiMode] || (aiMode === 'minimax' ? 'hard' : null);
-						if (jsTier) {
+						if (_jsTiers.length) {
 							_this.messageHistory.push('The Cataclysm board is played by the JS engine; using the '
-								+ jsTier.replace('_', ' ') + ' JS engine tier (same time budget).');
-							aiMode = jsTier;
+								+ jsLabel + ' (same time budget).');
+							handOffToJs();
 						}
 					}
-					if (_RUST_TO_JS_TIER[aiMode]) {
-						const jsTier = _RUST_TO_JS_TIER[aiMode];
-						const jsLabel = jsTier.replace('_', ' ');
+					if (_isRust && !_handedOff) {
 						const packName = packDisplayName;
 						if (variantHasDuplicates(gameVariant) || variantHasScramble(gameVariant)) {
 							const vName = variantHasDuplicates(gameVariant) ? 'Allow Duplicates' : 'Scramble';
 							_this.messageHistory.push('The Rust engine does not support the ' + vName + ' variant yet; '
-								+ 'playing the ' + jsLabel + ' JS engine tier (same time budget) instead.');
-							aiMode = jsTier;
+								+ 'playing the ' + jsLabel + ' (same time budget) instead.');
+							handOffToJs();
 						} else if (_importUnsupported) {
 							_this.messageHistory.push('The Rust engine does not support this position\'s spells; '
-								+ 'playing the ' + jsLabel + ' JS engine tier (same time budget) instead.');
-							aiMode = jsTier;
+								+ 'playing the ' + jsLabel + ' (same time budget) instead.');
+							handOffToJs();
 						} else if (!_rematchSpells && typeof generateSpellList === 'function') {
 							const chosen = readStoredExpansions();
 							const playable = chosen.filter(k => _RUST_PACKS.includes(k));
@@ -1469,16 +1507,29 @@ document.addEventListener('alpine:init', () => {
 									_this.messageHistory.push('Your selected packs' + minus
 										+ ' have too few spells to fill the board without repeats; repeating spells from '
 										+ source.map(packName).join(', ') + ' and playing the ' + jsLabel
-										+ ' JS engine tier (same time budget) instead of the Rust engine.');
+										+ ' (same time budget) instead of the Rust engine.');
 								} else {
 									_this.messageHistory.push('The Rust engine does not support ' + dropped.map(packName).join(', ')
-										+ ' yet; playing the ' + jsLabel + ' JS engine tier (same time budget) with your selected packs instead.');
+										+ ' yet; playing the ' + jsLabel + ' (same time budget) with your selected packs instead.');
 								}
-								aiMode = jsTier;
+								handOffToJs();
 							}
 						}
 					}
-					if (Object.prototype.hasOwnProperty.call(_CAVEMAN_TIER_BUDGETS, aiMode)) {
+					if (watch) {
+						// Neither side ponders (each would search on the other's
+						// time), and neither reads the other's table: the Rust
+						// tiers get a worker each, the JS ones a table per search.
+						const makeAi = (tier, jsTier) => {
+							if (_handedOff) return new CavemanAI({ maxDepth: 64, timeLimit: _CAVEMAN_TIER_BUDGETS[jsTier] });
+							const t = _RUST_TIERS[tier];
+							return new RustAI({
+								transport: 'worker', ownWorker: true, timeLimit: t.time, ttBits: t.ttBits,
+								threads: t.time >= 10 ? rustThreadCount() : 1,
+							});
+						};
+						options.ais = { red: makeAi(watch.red, _jsTiers[0]), blue: makeAi(watch.blue, _jsTiers[1]) };
+					} else if (Object.prototype.hasOwnProperty.call(_CAVEMAN_TIER_BUDGETS, aiMode)) {
 						options.aiColor = _aiColor;
 						options.ai = new CavemanAI({
 							// No depth cap — these tiers are bounded only by their
@@ -1596,7 +1647,9 @@ document.addEventListener('alpine:init', () => {
 					}
 					_this._engine = engine;
 
+					_this._setWatchPaused = (on) => engine.setPaused(on);
 					_this.sendEvent = function sendEvent(message) {
+						if (watch) return;
 						if (tutorial && !_tutorialAccept(message)) return;
 						engine.handlePlayerAction(message);
 						_this.awaiting = null;
@@ -2072,6 +2125,9 @@ document.addEventListener('alpine:init', () => {
 						drawPushArrows(_this.$refs.pushArrows, []);
 						if (_gameId && typeof LocalSaveStore !== 'undefined') {
 							LocalSaveStore.remove(_gameId);
+						}
+						if (watch && _engineRef && _engineRef.ais) {
+							for (const ai of Object.values(_engineRef.ais)) if (ai.dispose) ai.dispose();
 						}
 						handleGameOverEvent(rest);
 						if (puzzle) _puzzleOnGameOver(rest);
@@ -2679,7 +2735,8 @@ document.addEventListener('alpine:init', () => {
 				}
 
 				function handleAiThinkReportEvent(payload) {
-					if (!_aiAuthManager || !_aiAuthManager.showAiThinkReport) return;
+					// An account setting when playing; always shown when watching.
+					if (!watch && (!_aiAuthManager || !_aiAuthManager.showAiThinkReport)) return;
 					const c = payload.color ? payload.color[0].toUpperCase() + payload.color.slice(1) : 'AI';
 					const seconds = ((payload.timeMs || 0) / 1000).toFixed(1);
 					// The evaluation is from the moving AI's perspective
@@ -3022,7 +3079,10 @@ document.addEventListener('alpine:init', () => {
 							if (_engineRef && _engineRef.board && _engineRef.board.spellNames) {
 								_this._spellNamesForExport = _engineRef.board.spellNames.slice();
 							}
-							if (aiMode) {
+							if (watch) {
+								_this._redNameForExport = 'AI (' + watch.red + ')';
+								_this._blueNameForExport = 'AI (' + watch.blue + ')';
+							} else if (aiMode) {
 								_this._redNameForExport = _aiColor === 'red' ? ('AI (' + aiMode + ')') : 'You';
 								_this._blueNameForExport = _aiColor === 'blue' ? ('AI (' + aiMode + ')') : 'You';
 							} else {
@@ -3051,9 +3111,9 @@ document.addEventListener('alpine:init', () => {
 						}
 					}
 
-					// Save the finished game (and rate it, for AI games). Puzzles
-					// and analysis-board lines are never recorded.
-					if (!scripted && !analysis) {
+					// Save the finished game (and rate it, for AI games). Puzzles,
+					// analysis-board lines and watched games are never recorded.
+					if (!scripted && !analysis && !watch) {
 						_recordFinishedGame(payload.winner, aiMode);
 					}
 				}
@@ -3312,6 +3372,28 @@ document.addEventListener('alpine:init', () => {
 		})
 	);
 });
+
+// ---------------------------------------------------------------------------
+// Engine vs engine (game.html?red=<tier>&blue=<tier>, the main menu's
+// "Watch AI vs AI").
+// ---------------------------------------------------------------------------
+
+/** The tiers that can be watched: the ones the vs AI picker offers. */
+const WATCH_TIERS = {
+	rust_easy: 'Easy',
+	rust_medium: 'Medium',
+	rust_hard: 'Hard',
+	rust_very_hard: 'Very Hard',
+};
+
+/** { red, blue } from the URL, or null when neither side is named. A missing
+ *  or unknown tier plays as Medium. */
+function watchTiersFromUrl(search) {
+	const params = new URLSearchParams(search);
+	if (!params.has('red') && !params.has('blue')) return null;
+	const tier = (v) => (Object.prototype.hasOwnProperty.call(WATCH_TIERS, v) ? v : 'rust_medium');
+	return { red: tier(params.get('red')), blue: tier(params.get('blue')) };
+}
 
 
 // ---------------------------------------------------------------------------

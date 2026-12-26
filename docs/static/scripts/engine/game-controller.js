@@ -10,6 +10,8 @@ class GameController {
 	 * @param {Object} [options]
 	 * @param {string} [options.aiColor] - 'blue' if AI plays blue, null for local 2-player
 	 * @param {Object} [options.ai] - AI player instance (GreedyAI or NeuralAI)
+	 * @param {{red: Object, blue: Object}} [options.ais] - engine vs engine: an AI
+	 *   for each side, instead of aiColor/ai. No input is ever asked for.
 	 * @param {string[]} [options.spellNames] - 9-spell list to use instead of generating one (e.g. for "play again with same layout")
 	 */
 	constructor(emitEvent, options) {
@@ -26,6 +28,10 @@ class GameController {
 		// and a rejected click is never recorded.
 		this.legacyReplay = !!(options && options.legacyReplay);
 		this.ai = (options && options.ai) || null;
+		this.ais = (options && options.ais) || null;
+		// Engine vs engine can be paused (setPaused).
+		this._paused = false;
+		this._resumeResolve = null;
 		this.variant = normalizeVariant(options && options.variant);
 		const slotCount = boardLayoutDef(variantBoardLayout(this.variant)).positionCount;
 		this.spellNamesOverride = (options && Array.isArray(options.spellNames) && options.spellNames.length === slotCount)
@@ -76,6 +82,31 @@ class GameController {
 			this._inputResolve = null;
 			resolve(message);
 		}
+	}
+
+	/** The AI playing `color`, or null for a human side. */
+	_aiFor(color) {
+		if (this.ais) return this.ais[color] || null;
+		return (this.ai && color === this.aiColor) ? this.ai : null;
+	}
+
+	/**
+	 * Hold or resume an engine vs engine game. A search cannot be interrupted,
+	 * so one in flight finishes, but its turn is not played until the game is
+	 * resumed: the board stays as it was when the viewer paused. Not for
+	 * clocked games (the clock would keep running).
+	 */
+	setPaused(on) {
+		this._paused = !!on;
+		if (!this._paused && this._resumeResolve) {
+			const resolve = this._resumeResolve;
+			this._resumeResolve = null;
+			resolve();
+		}
+	}
+
+	async _untilResumed() {
+		while (this._paused) await new Promise(resolve => { this._resumeResolve = resolve; });
 	}
 
 	/** Returns a promise that resolves when the player acts. Sends the prompt payload to UI. */
@@ -155,6 +186,8 @@ class GameController {
 		if (importSfn) {
 			const nextTurn = this.board.turnCounter % 2 === 0 ? 'Red' : 'Blue';
 			this.emit({ type: 'message', message: "Imported position \u2014 " + nextTurn + "'s turn.", awaiting: null });
+		} else if (this.ais) {
+			this.emit({ type: 'message', message: "AI vs AI \u2014 Red goes first.", awaiting: null });
 		} else if (this.aiColor) {
 			const humanColor = this.aiColor === 'red' ? 'Blue' : 'Red';
 			this.emit({ type: 'message', message: "vs AI \u2014 You are " + humanColor + ". Red goes first.", awaiting: null });
@@ -262,13 +295,16 @@ class GameController {
 				// (the human) and accumulates TT entries the AI's real
 				// search will reuse when it later searches from the post-
 				// human-move SFN.
-				if (this.ai && color !== this.aiColor
-				    && typeof this.ai.startPonder === 'function') {
-					try { this.ai.startPonder(board); } catch (_) { /* non-fatal */ }
+				// (Engine vs engine: pondering is off, but the call still puts the
+				// opponent's position in the waiting engine's repetition history.)
+				const waitingAi = this._aiFor(board.enemy(color));
+				if (waitingAi && typeof waitingAi.startPonder === 'function') {
+					try { waitingAi.startPonder(board); } catch (_) { /* non-fatal */ }
 				}
 
-				if (this.ai && color === this.aiColor) {
-					await this._takeAITurn(color);
+				const moverAi = this._aiFor(color);
+				if (moverAi) {
+					await this._takeAITurn(color, moverAi);
 				} else {
 					await this._takeTurn(color, true, true, true, true);
 				}
@@ -818,13 +854,16 @@ class GameController {
 		this.emit(board.getBoardStatePayload());
 	}
 
-	async _takeAITurn(color) {
+	async _takeAITurn(color, ai) {
 		const board = this.board;
+		// Engine vs engine: a beat between turns, so a fast tier can be followed.
+		if (this.ais) await this._delay(700);
+		await this._untilResumed();
 		// Free the worker for the real search. Ponder (if it was running)
 		// exits at its next iterative-deepening boundary; its TT entries
 		// remain in the shared MinimaxTT and are reused below.
-		if (typeof this.ai.cancelPonder === 'function') {
-			this.ai.cancelPonder();
+		if (typeof ai.cancelPonder === 'function') {
+			ai.cancelPonder();
 		}
 		this.emit({ type: 'ai_thinking_start', color });
 		this.emit({ type: 'message', message: 'AI is thinking...', awaiting: null });
@@ -835,14 +874,15 @@ class GameController {
 			this.emit({ type: 'ai_thinking_progress', color, ...info });
 		};
 
-		const turn = await this.ai.pickTurn(board, color, onProgress);
+		const turn = await ai.pickTurn(board, color, onProgress);
 		this.emit({ type: 'ai_thinking_end', color });
+		await this._untilResumed();
 		// An AI that thought past its clock loses on time like anyone else;
 		// its move is never applied.
 		if (this._timeoutColor) throw new TimeoutError(this._timeoutColor);
-		if (this.ai.lastMeta) {
+		if (ai.lastMeta) {
 			const turnNum = (board.turnCounter !== undefined ? board.turnCounter : board.turnNumber);
-			this.emit({ type: 'ai_think_report', color, turnNumber: turnNum, turnCounter: turnNum, ...this.ai.lastMeta });
+			this.emit({ type: 'ai_think_report', color, turnNumber: turnNum, turnCounter: turnNum, ...ai.lastMeta });
 		}
 		// AI turns record their SimActions (replayed via applyAITurn on
 		// import) instead of an input-token transcript.

@@ -129,3 +129,14 @@ Seal of Spring takes a side's lock highlight while that side's locked spell is s
 second time through the Seal). Checks a live second cast and Reset Turn on game.html, springlocks
 loaded from a position, review navigation on game.html and multiplayer.html (all non-local requests
 blocked, so it never reaches Firebase), and the analysis board.
+
+## Watch AI vs AI
+
+```sh
+node <repo>/tools/browser/watch-ai-test.js http://localhost:8765 [screenshot-dir]
+```
+
+The main menu's picker and `game.html?red=<tier>&blue=<tier>`: both sides played by engines in
+separate workers, Pause holding the board with a search in flight, the finished game's review and
+swapped rematch, nothing saved or queued for upload, the JS fallback for Scramble, and a start from a
+position. Firebase backends are blocked. About 30 seconds.

@@ -68,6 +68,9 @@
 			gap: 8px;
 			margin: 12px 0;
 		}
+		.watch-side { flex: 1 1 120px; text-align: left; }
+		.ai-difficulty-row #watch-start { flex: 1 1 160px; }
+		.play-grid .mode-button--wide { grid-column: 1 / -1; }
 		/* The clock picker lives in the same row: it must take a line of its own,
 		   or it shares the row's width and squeezes the four tier buttons. */
 		.ai-difficulty-row .clock-picker {
@@ -425,6 +428,10 @@
 						Active Games
 						<small>Resume your ongoing online games</small>
 					</a>
+					<a class="mode-button mode-button--wide" id="watch-ai-btn" href="#" aria-expanded="false" aria-controls="watch-row">
+						Watch AI vs AI
+						<small>Pick two engines and watch them play each other</small>
+					</a>
 				</div>
 			<div class="ai-difficulty-row" id="ai-difficulty-row">
 				<!-- All four tiers are the Rust engine (WebAssembly, in-browser),
@@ -473,6 +480,47 @@
 					</label>
 				</div>
 			</div>
+			<!-- Engine vs engine: game.html?red=<tier>&blue=<tier> (game-board-local.js
+			     watchTiersFromUrl). Spell packs and variants apply as to any local game. -->
+			<div class="ai-difficulty-row" id="watch-row">
+				<label class="theme-label watch-side">Red
+					<select class="theme-select" id="watch-red">
+						<option value="rust_easy">Easy (0.1s per turn)</option>
+						<option value="rust_medium" selected>Medium (1s per turn)</option>
+						<option value="rust_hard">Hard (10s per turn)</option>
+						<option value="rust_very_hard">Very Hard (60s per turn)</option>
+					</select>
+				</label>
+				<label class="theme-label watch-side">Blue
+					<select class="theme-select" id="watch-blue">
+						<option value="rust_easy">Easy (0.1s per turn)</option>
+						<option value="rust_medium" selected>Medium (1s per turn)</option>
+						<option value="rust_hard">Hard (10s per turn)</option>
+						<option value="rust_very_hard">Very Hard (60s per turn)</option>
+					</select>
+				</label>
+				<a class="mode-button" id="watch-start" href="game.html?red=rust_medium&amp;blue=rust_medium">
+					Watch
+					<small>Unrated, not saved</small>
+				</a>
+			</div>
+			<script>
+				(function() {
+					// The selects rewrite the link's red= and blue=, leaving the
+					// variant param the Game options script below adds. Run once
+					// too: a browser may restore the selects on Back.
+					var link = document.getElementById('watch-start');
+					['red', 'blue'].forEach(function(side) {
+						var sel = document.getElementById('watch-' + side);
+						function apply() {
+							link.setAttribute('href', link.getAttribute('href')
+								.replace(new RegExp('([?&]' + side + '=)[^&]*'), '$1' + sel.value));
+						}
+						sel.addEventListener('change', apply);
+						window.addEventListener('pageshow', apply);
+					});
+				})();
+			</script>
 			<script>
 				(function() {
 					// Clock picker: rewrites the AI links' ?clock= param and remembers
@@ -524,15 +572,24 @@
 			</script>
 			<script>
 				(function() {
-					var btn = document.getElementById('vs-ai-btn');
-					btn.addEventListener('click', function(e) {
-						// href="#" keeps this button invisible to the variant
-						// href-rewriter and the spell-pack validator, which
-						// both target a.mode-button[href^="game.html"].
-						e.preventDefault();
-						var open = document.getElementById('ai-difficulty-row').classList.toggle('is-open');
-						btn.classList.toggle('is-active', open);
-						btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+					// Each button opens its own row of choices and closes the other's.
+					var pairs = [['vs-ai-btn', 'ai-difficulty-row'], ['watch-ai-btn', 'watch-row']].map(function(p) {
+						return { btn: document.getElementById(p[0]), row: document.getElementById(p[1]) };
+					});
+					function setOpen(p, open) {
+						p.row.classList.toggle('is-open', open);
+						p.btn.classList.toggle('is-active', open);
+						p.btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+					}
+					pairs.forEach(function(p) {
+						p.btn.addEventListener('click', function(e) {
+							// href="#" keeps these buttons invisible to the variant
+							// href-rewriter and the spell-pack validator, which
+							// both target a.mode-button[href^="game.html"].
+							e.preventDefault();
+							var open = !p.row.classList.contains('is-open');
+							pairs.forEach(function(q) { setOpen(q, q === p && open); });
+						});
 					});
 				})();
 			</script>

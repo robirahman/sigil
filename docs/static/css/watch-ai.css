@@ -1,0 +1,31 @@
+/* Engine vs engine (game.html?red=&blue=): the names of the two engines, fixed
+   above the game log so that the board never moves. The sides use the game
+   clock's colours (styles.css .game-clock__side), colourblind marks included. */
+.watch-bar {
+	position: fixed;
+	top: 60px;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	gap: 0.3em;
+	padding: 3px 6px;
+	border-radius: 8px;
+	background: rgba(0, 0, 0, 0.55);
+	color: var(--color-text-muted);
+	font-family: 'Overlock', sans-serif;
+	font-size: 0.9em;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.watch-bar .game-clock__side { opacity: 0.85; }
+.watch-bar .game-clock__side--active { opacity: 1; }
+.watch-bar .game-clock__side--blue { color: #6f9bff; }
+.watch-bar__search { padding: 0 0.4em; }
+.watch-bar__search:empty { display: none; }
+
+/* A phone has room for the names only; the log says who is thinking. */
+@media (max-width: 640px) {
+	.watch-bar__search { display: none; }
+}
+
+html[data-zen] body.zen-page .watch-bar { display: none !important; }

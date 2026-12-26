@@ -25,7 +25,7 @@ try {
 	importScripts('static/scripts/engine/constants.js');
 } catch (e) { /* precache falls back to the static list only */ }
 
-const CACHE_VERSION = 'v103';
+const CACHE_VERSION = 'v104';
 const CACHE_NAME = 'sigil-shell-' + CACHE_VERSION;
 
 const SAME_ORIGIN_PRECACHE = [
@@ -75,7 +75,8 @@ const SAME_ORIGIN_PRECACHE = [
 	'./static/scripts/spell-effects.js',
 	'./static/scripts/board-geometry.js',
 	'./static/scripts/tutorial-lessons.js',
-	'./static/scripts/engine/rust-ai.js?v=35',
+	// v=35.1: changed since engine v35 without an engine rebuild.
+	'./static/scripts/engine/rust-ai.js?v=35.1',
 	'./static/scripts/offline-queue.js',
 	'./static/scripts/local-save-store.js',
 	'./static/scripts/engine/constants.js',
@@ -110,9 +111,8 @@ const SAME_ORIGIN_PRECACHE = [
 	'./static/wasm/sigil_engine_bg.wasm?v=35',
 	'./static/scripts/engine/ai-player.js',
 	'./static/scripts/engine/game-clock.js',
-	// v=1: the Fissure-wall fix (a stale controller would still let a wall
-	// click spend the move on a returning user's first game).
-	'./static/scripts/engine/game-controller.js?v=1',
+	// v=2: engine vs engine games (v=1 was the Fissure-wall fix).
+	'./static/scripts/engine/game-controller.js?v=2',
 	'./static/scripts/engine/auth-manager.js',
 	'./static/scripts/engine/position-rating.js?v=36',
 	'./static/images/game-board.webp',
@@ -181,11 +181,12 @@ const SAME_ORIGIN_PRECACHE = [
 	'./static/scripts/engine/room-clock.js?v=35',
 	'./static/scripts/engine/spectator-controller.js?v=36',
 	'./static/scripts/engine/vacation-bank.js?v=35',
-	'./static/scripts/game-board-local.js?v=44',
+	'./static/scripts/game-board-local.js?v=45',
 	'./static/scripts/game-board-multiplayer.js?v=43',
 	// Live engine analysis (game reviews; spectating, for developers).
 	'./static/scripts/live-analysis.js?v=1',
 	'./static/css/live-analysis.css?v=1',
+	'./static/css/watch-ai.css?v=1',
 	'./static/scripts/game-keys.js?v=35',
 	'./static/scripts/help.js?v=35',
 	'./static/scripts/profile-stats.js?v=35',

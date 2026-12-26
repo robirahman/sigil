@@ -31,6 +31,10 @@
 			rel="stylesheet"
 		/>
 		<link
+			href="static/css/watch-ai.css?v=1"
+			rel="stylesheet"
+		/>
+		<link
 			rel="preconnect"
 			href="https://fonts.googleapis.com"
 		/>
@@ -173,6 +177,13 @@
 							</div>
 							<div class="whats-new">
 								<p>
+									<strong>Watch AI vs AI</strong><br />
+									Pick an engine for each side on the main menu and watch them play. Pause at any
+									time to think about the position; when the game ends you can review it or
+									rematch the same engines.
+								</p>
+								<br />
+								<p>
 									<strong>AI Game Review</strong><br />
 									After any finished game the win modal has an &ldquo;AI Review&rdquo; button. The
 									engine evaluates every position, plots a win-rate graph in red&ndash;blue, marks
@@ -257,8 +268,9 @@
 
 						<!-- AI thinking indicator: pulses + spinner whenever the AI
 						     search is running off-thread, updates live as each
-						     iterative-deepening depth completes. -->
-						<div class="ai-thinking" x-show="aiThinking" x-cloak
+						     iterative-deepening depth completes. (Watching, .watch-bar
+						     shows it: this one moves the board as it comes and goes.) -->
+						<div class="ai-thinking" x-show="aiThinking && !watch" x-cloak
 							x-bind:class="{ 'ai-thinking--red': aiThinkingColor === 'red', 'ai-thinking--blue': aiThinkingColor === 'blue' }">
 							<span class="ai-thinking__spinner" aria-hidden="true"></span>
 							<span class="ai-thinking__text">
@@ -266,6 +278,20 @@
 								<span x-show="aiThinkingDepth > 0"
 									x-text="' — depth ' + aiThinkingDepth + ', ' + (aiThinkingTimeMs/1000).toFixed(1) + 's' + (aiThinkingBudgetMs ? ' of ' + (aiThinkingBudgetMs/1000).toFixed(1) + 's' : '') + (aiClockMs !== null ? ' (clock ' + formatTimer(Math.round(aiClockMs/1000)) + ')' : '') + ', ' + aiThinkingNodes.toLocaleString() + ' nodes'"></span>
 							</span>
+						</div>
+
+						<!-- Engine vs engine: who is playing, the side to move highlighted,
+						     and its search as it deepens. -->
+						<div class="watch-bar" x-show="watch" x-cloak>
+							<span class="game-clock__side game-clock__side--red"
+								x-bind:class="{ 'game-clock__side--active': whoseTurn === 'red' && !winner }"
+								x-text="'Red: ' + watchTierName('red')"></span>
+							<span>vs</span>
+							<span class="game-clock__side game-clock__side--blue"
+								x-bind:class="{ 'game-clock__side--active': whoseTurn === 'blue' && !winner }"
+								x-text="'Blue: ' + watchTierName('blue')"></span>
+							<span class="watch-bar__search" x-show="!winner"
+								x-text="watchPaused && !aiThinking ? 'paused' : aiThinking && aiThinkingDepth ? 'depth ' + aiThinkingDepth + ', ' + (aiThinkingTimeMs / 1000).toFixed(1) + 's' : ''"></span>
 						</div>
 
 						<!-- Game clock: both sides' remaining time, the running side
@@ -509,11 +535,20 @@
 							>
 								End Turn
 							</button>
+							<!-- Engine vs engine: hold the game on the current position. -->
+							<button
+								class="action-button action-button--end-turn"
+								x-bind:class="{ 'is-hidden': !watch || !whoseTurn || winner || reviewMode }"
+								x-on:click="toggleWatchPause()"
+								x-text="watchPaused ? 'Resume' : 'Pause'"
+							>
+								Pause
+							</button>
 							<!-- Concede: first click arms and asks for confirmation,
 							     second click declares the game a win for the opponent. -->
 							<button
 								class="action-button action-button--forfeit"
-								x-bind:class="{ 'is-hidden': !whoseTurn || winner || reviewMode, 'action-button--forfeit-armed': forfeitArmed }"
+								x-bind:class="{ 'is-hidden': watch || !whoseTurn || winner || reviewMode, 'action-button--forfeit-armed': forfeitArmed }"
 								x-on:click="handleForfeit"
 								x-text="forfeitArmed ? 'Confirm forfeit?' : 'Forfeit'"
 							>
@@ -829,7 +864,7 @@
 							x-show="rematchStage === 'rematch' && _spellNamesForExport && _spellNamesForExport.length === perType * 3">Same Sides</button>
 						<button class="win-modal__btn"
 							x-on:click="playAgainSameLayoutSwap()"
-							x-show="rematchStage === 'rematch' && _spellNamesForExport && _spellNamesForExport.length === perType * 3 && isAiGame">Swap Colors</button>
+							x-show="rematchStage === 'rematch' && _spellNamesForExport && _spellNamesForExport.length === perType * 3 && (isAiGame || watch)">Swap Colors</button>
 						<button class="win-modal__btn" x-on:click="playAgain()" x-show="rematchStage === 'rematch'">New Board</button>
 						<button class="win-modal__btn"
 							x-on:click="rematchStage = 'idle'"
@@ -1055,10 +1090,10 @@
 		<script src="static/scripts/engine/mcts.js"></script>
 		<script src="static/scripts/engine/minimax-ai.js"></script>
 		<script src="static/scripts/engine/caveman-ai.js"></script>
-		<script src="static/scripts/engine/rust-ai.js?v=35"></script>
+		<script src="static/scripts/engine/rust-ai.js?v=35.1"></script>
 		<script src="static/scripts/engine/ai-player.js"></script>
 		<script src="static/scripts/engine/game-clock.js"></script>
-		<script src="static/scripts/engine/game-controller.js?v=1"></script>
+		<script src="static/scripts/engine/game-controller.js?v=2"></script>
 		<script src="static/scripts/engine/game-review.js?v=42"></script>
 		<!-- Review caching (game_reviews) and stored Rust evals (game_evals). -->
 		<script src="static/scripts/engine/firebase-sync.js?v=36"></script>
@@ -1073,7 +1108,7 @@
 		<script src="static/scripts/board-geometry.js"></script>
 		<script src="static/scripts/game-keys.js?v=35"></script>
 		<script src="static/scripts/live-analysis.js?v=1"></script>
-		<script src="static/scripts/game-board-local.js?v=44"></script>
+		<script src="static/scripts/game-board-local.js?v=45"></script>
 		<script src="static/scripts/rules-reference.js?v=36"></script>
 		<script src="static/scripts/help.js?v=35"></script>
 		<script src="https://unpkg.com/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
